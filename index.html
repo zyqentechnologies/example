@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Institute Portal</title>
+<style>
+:root{--ink:#1c2433;--muted:#5b6678;--paper:#f4f6f8;--card:#fff;--line:#d5dbe3;--accent:#0f6b62;--danger:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--paper)}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;margin:0 0 .5rem}
+button,input,select{font:inherit}
+input,select{width:100%;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:#fff}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+label{display:block;margin:.6rem 0 .2rem;font-size:.9rem;color:var(--muted)}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:.55rem 1rem;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.btn.danger{background:var(--danger)}
+.btn.small{padding:.25rem .6rem;font-size:.85rem}
+.hidden{display:none!important}
+.wrap{max-width:980px;margin:0 auto;padding:1rem}
+#login{max-width:380px;margin:12vh auto;background:var(--card);padding:1.8rem;border:1px solid var(--line);border-radius:10px}
+#err,.msg{color:var(--danger);min-height:1.4rem;font-size:.9rem}
+header.top{background:var(--ink);color:#fff}
+header.top .wrap{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+nav{display:flex;gap:.4rem;margin:1rem 0}
+nav button{background:#fff;border:1px solid var(--line);border-radius:6px;padding:.45rem .9rem;cursor:pointer}
+nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem;overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:.85rem;color:var(--muted)}
+.bar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end;margin-bottom:.8rem}
+.bar>div{min-width:150px;flex:1}
+dialog{border:1px solid var(--line);border-radius:10px;padding:1.4rem;width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+.sheet{background:#fff;border:2px solid var(--ink);padding:1.6rem;margin-top:1rem;max-width:760px}
+.sheet h2{text-align:center;font-size:1.5rem;margin:0}
+.sheet .sub{text-align:center;color:var(--muted);margin-bottom:1rem}
+.sheet .info{display:grid;grid-template-columns:1fr 1fr;gap:.2rem 1rem;margin-bottom:1rem}
+.sheet td.n,.sheet th.n{text-align:right}
+.sheet tfoot td{font-weight:700;border-top:2px solid var(--ink)}
+.sign{display:flex;justify-content:space-between;margin-top:3rem}
+.sign span{border-top:1px solid var(--ink);padding-top:.2rem;min-width:150px;text-align:center;font-size:.85rem}
+@media print{
+  @page{size:A4;margin:14mm}
+  body *{visibility:hidden}
+  .sheet,.sheet *{visibility:visible}
+  .sheet{position:absolute;left:0;top:0;width:100%;max-width:none;margin:0}
+}
+</style>
+</head>
+<body>
+
+<section id="login">
+  <h1 id="instName">Institute Portal</h1>
+  <p style="color:var(--muted);margin-top:0">Sign in as admin, teacher or student.</p>
+  <form id="loginForm">
+    <label for="email">Email</label><input id="email" type="email" required autocomplete="username">
+    <label for="pw">Password</label><input id="pw" type="password" required autocomplete="current-password">
+    <p id="err" role="alert"></p>
+    <button class="btn" style="width:100%">Sign in</button>
+  </form>
+</section>
+
+<section id="app" class="hidden">
+  <header class="top"><div class="wrap">
+    <strong id="hdrName"></strong>
+    <span><span id="hdrUser"></span> <button class="btn ghost small" style="color:#fff;border-color:#fff" id="logout">Log out</button></span>
+  </div></header>
+  <div class="wrap">
+    <nav id="tabs"></nav>
+    <div id="content"></div>
+  </div>
+</section>
+
+<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbwDwoIrSs_4g_VOfGzSlIe4DmUN6a-SDXrjuHICJFMzGNz0SksH4_414l3GW-05FeSn/exec';
+const INSTITUTE = 'dhali pvt iti';
+
+let token = sessionStorage.getItem('t'), me = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(action, data = {}) {
+  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action, token, ...data }) });
+  const j = await r.json();
+  if (!j.ok) { if (/Session expired/.test(j.error)) logoutLocal(); throw new Error(j.error); }
+  return j.data;
+}
+function logoutLocal() { sessionStorage.removeItem('t'); token = null; me = null; $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
+
+$('#instName').textContent = INSTITUTE; $('#hdrName').textContent = INSTITUTE;
+
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); $('#err').textContent = '';
+  try {
+    const r = await api('login', { email: $('#email').value, password: $('#pw').value });
+    token = r.token; sessionStorage.setItem('t', token); me = r.user; start();
+  } catch (x) { $('#err').textContent = x.message; }
+};
+$('#logout').onclick = async () => { try { await api('logout'); } catch (e) {} logoutLocal(); };
+
+async function boot() { if (!token) return; try { me = await api('me'); start(); } catch (e) { logoutLocal(); } }
+
+const TABS = {
+  admin:   [['Students', () => usersTab('student')], ['Teachers', () => usersTab('teacher')], ['Marks', marksTab]],
+  teacher: [['Students', () => usersTab('student')], ['Marks', marksTab]],
+  student: [['My marksheet', studentTab]]
+};
+function start() {
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  $('#hdrUser').textContent = me.name + ' (' + me.role + ')';
+  const tabs = TABS[me.role]; $('#tabs').innerHTML = '';
+  tabs.forEach(([name, fn], i) => {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => { [...$('#tabs').children].forEach(x => x.classList.remove('on')); b.classList.add('on'); run(fn); };
+    $('#tabs').appendChild(b); if (i === 0) b.click();
+  });
+}
+async function run(fn) { $('#content').innerHTML = '<p>Loading…</p>'; try { await fn(); } catch (e) { $('#content').innerHTML = '<p class="msg">' + esc(e.message) + '</p>'; } }
+
+/* ---------- Users (students / teachers) ---------- */
+async function usersTab(role) {
+  const list = (await api('listUsers')).filter(u => u.role === role);
+  const label = role === 'student' ? 'student' : 'teacher';
+  $('#content').innerHTML = `<div class="panel">
+    <div class="bar"><h3 style="flex:1">${label === 'student' ? 'Students' : 'Teachers'} (${list.length})</h3>
+    <button class="btn" id="add">Add ${label}</button></div>
+    <table><thead><tr><th>Name</th><th>Email</th>${role === 'student' ? '<th>Roll no</th><th>Class</th>' : ''}<th>Status</th><th></th></tr></thead>
+    <tbody>${list.map((u, i) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td>
+      ${role === 'student' ? `<td>${esc(u.roll_no)}</td><td>${esc(u.class)}</td>` : ''}
+      <td>${u.active ? 'Active' : 'Disabled'}</td>
+      <td><button class="btn ghost small" data-e="${i}">Edit</button> <button class="btn danger small" data-d="${i}">Delete</button></td></tr>`).join('') || '<tr><td colspan="6">No records yet.</td></tr>'}</tbody></table></div>`;
+  $('#add').onclick = () => userDialog(role, null);
+  document.querySelectorAll('[data-e]').forEach(b => b.onclick = () => userDialog(role, list[b.dataset.e]));
+  document.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
+    const u = list[b.dataset.d];
+    if (!confirm('Delete ' + u.name + ' and all their marks?')) return;
+    try { await api('deleteUser', { email: u.email }); usersTab(role); } catch (e) { alert(e.message); }
+  });
+}
+function userDialog(role, u) {
+  const f = $('#dlgForm');
+  f.innerHTML = `<h3>${u ? 'Edit' : 'Add'} ${role}</h3>
+    <label>Name</label><input name="name" required value="${esc(u?.name)}">
+    <label>Email</label><input name="email" type="email" required ${u ? 'readonly' : ''} value="${esc(u?.email)}">
+    ${role === 'student' ? `<label>Roll no</label><input name="roll_no" value="${esc(u?.roll_no)}"><label>Class</label><input name="class" value="${esc(u?.class)}">` : ''}
+    <label>${u ? 'New password (leave blank to keep)' : 'Password (min 8 characters)'}</label><input name="password" type="text" ${u ? '' : 'required'} minlength="8" autocomplete="off">
+    <label><input type="checkbox" name="active" style="width:auto" ${!u || u.active ? 'checked' : ''}> Account active</label>
+    <p class="msg" id="dErr"></p>
+    <div class="bar"><button class="btn" value="save">Save</button><button class="btn ghost" type="button" id="cancel">Cancel</button></div>`;
+  $('#cancel').onclick = () => $('#dlg').close();
+  f.onsubmit = async e => {
+    e.preventDefault(); const d = new FormData(f);
+    try {
+      await api('saveUser', { password: d.get('password') || '', user: { name: d.get('name'), email: d.get('email'), role, roll_no: d.get('roll_no') || '', class: d.get('class') || '', active: !!d.get('active') } });
+      $('#dlg').close(); usersTab(role);
+    } catch (x) { $('#dErr').textContent = x.message; }
+  };
+  $('#dlg').showModal();
+}
+
+/* ---------- Marks (admin / teacher) ---------- */
+async function marksTab() {
+  const students = (await api('listUsers')).filter(u => u.role === 'student');
+  $('#content').innerHTML = `<div class="panel"><div class="bar">
+    <div><label>Student</label><select id="stu">${students.map(s => `<option value="${esc(s.email)}">${esc(s.name)} (${esc(s.roll_no || s.email)})</option>`).join('')}</select></div></div>
+    <div id="mk"></div></div><div id="sheetBox"></div>`;
+  if (!students.length) { $('#mk').textContent = 'Add a student first.'; return; }
+  $('#stu').onchange = loadMarks; loadMarks();
+
+  async function loadMarks() {
+    const email = $('#stu').value, stu = students.find(s => s.email === email);
+    const marks = await api('listMarks', { email });
+    const exams = [...new Set(marks.map(m => m.exam))];
+    $('#mk').innerHTML = `<table><thead><tr><th>Exam</th><th>Subject</th><th>Obtained</th><th>Max</th><th></th></tr></thead><tbody>
+      ${marks.map((m, i) => `<tr><td>${esc(m.exam)}</td><td>${esc(m.subject)}</td><td>${esc(m.obtained)}</td><td>${esc(m.max)}</td>
+      <td><button class="btn ghost small" data-e="${i}">Edit</button> <button class="btn danger small" data-d="${i}">Delete</button></td></tr>`).join('') || '<tr><td colspan="5">No marks yet.</td></tr>'}</tbody></table>
+      <div class="bar" style="margin-top:1rem"><button class="btn" id="addM">Add marks</button>
+      ${exams.map(x => `<button class="btn ghost" data-s="${esc(x)}">View / print: ${esc(x)}</button>`).join('')}</div>`;
+    $('#addM').onclick = () => markDialog(email, null, exams, loadMarks);
+    document.querySelectorAll('[data-e]').forEach(b => b.onclick = () => markDialog(email, marks[b.dataset.e], exams, loadMarks));
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
+      if (!confirm('Delete this entry?')) return;
+      try { await api('deleteMark', { id: marks[b.dataset.d].id }); loadMarks(); } catch (e) { alert(e.message); }
+    });
+    document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { $('#sheetBox').innerHTML = sheetHtml(stu, marks, b.dataset.s); $('#sheetBox').scrollIntoView(); });
+  }
+}
+function markDialog(email, m, exams, done) {
+  const f = $('#dlgForm');
+  f.innerHTML = `<h3>${m ? 'Edit' : 'Add'} marks</h3>
+    <label>Exam</label><input name="exam" list="exl" required value="${esc(m?.exam)}"><datalist id="exl">${exams.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    <label>Subject</label><input name="subject" required value="${esc(m?.subject)}">
+    <label>Marks obtained</label><input name="obtained" type="number" min="0" step="any" required value="${esc(m?.obtained)}">
+    <label>Maximum marks</label><input name="max" type="number" min="1" step="any" required value="${esc(m?.max ?? 100)}">
+    <p class="msg" id="dErr"></p>
+    <div class="bar"><button class="btn">Save</button><button class="btn ghost" type="button" id="cancel">Cancel</button></div>`;
+  $('#cancel').onclick = () => $('#dlg').close();
+  f.onsubmit = async e => {
+    e.preventDefault(); const d = new FormData(f);
+    try {
+      await api('saveMark', { mark: { id: m?.id || '', email, exam: d.get('exam'), subject: d.get('subject'), obtained: d.get('obtained'), max: d.get('max') } });
+      $('#dlg').close(); done();
+    } catch (x) { $('#dErr').textContent = x.message; }
+  };
+  $('#dlg').showModal();
+}
+
+/* ---------- Student view + marksheet layout ---------- */
+async function studentTab() {
+  const marks = await api('listMarks');
+  const exams = [...new Set(marks.map(m => m.exam))];
+  if (!exams.length) { $('#content').innerHTML = '<div class="panel">No marks have been published for you yet.</div>'; return; }
+  $('#content').innerHTML = `<div class="panel"><div class="bar"><div><label>Exam</label>
+    <select id="ex">${exams.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+    <button class="btn" onclick="window.print()">Print marksheet</button></div></div><div id="sheetBox"></div>`;
+  const show = () => $('#sheetBox').innerHTML = sheetHtml(me, marks, $('#ex').value);
+  $('#ex').onchange = show; show();
+}
+function sheetHtml(p, marks, exam) {
+  const rows = marks.filter(m => m.exam === exam);
+  const ob = rows.reduce((a, m) => a + Number(m.obtained), 0), mx = rows.reduce((a, m) => a + Number(m.max), 0);
+  const pct = mx ? (ob / mx * 100).toFixed(2) : '0.00';
+  return `<div class="sheet"><h2>${esc(INSTITUTE)}</h2><div class="sub">Marksheet: ${esc(exam)}</div>
+    <div class="info"><div><b>Name:</b> ${esc(p.name)}</div><div><b>Roll no:</b> ${esc(p.roll_no)}</div>
+    <div><b>Class:</b> ${esc(p.class)}</div><div><b>Date:</b> ${new Date().toLocaleDateString('en-IN')}</div></div>
+    <table><thead><tr><th>Subject</th><th class="n">Maximum</th><th class="n">Obtained</th></tr></thead>
+    <tbody>${rows.map(m => `<tr><td>${esc(m.subject)}</td><td class="n">${esc(m.max)}</td><td class="n">${esc(m.obtained)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td>Total</td><td class="n">${mx}</td><td class="n">${ob}</td></tr>
+    <tr><td colspan="2">Percentage</td><td class="n">${pct}%</td></tr></tfoot></table>
+    <div class="sign"><span>Class teacher</span><span>Principal</span></div>
+    <p class="no-print" style="text-align:center"><button class="btn" onclick="window.print()" style="visibility:visible">Print marksheet</button></p></div>`;
+}
+boot();
+</script>
+</body>
+</html>
